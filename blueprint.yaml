@@ -1,0 +1,115 @@
+blueprint:
+  name: SR-ZG9002KR12 Button & Knob Dimmer Trigger
+  description: |
+    Create button-triggered automations for Sunricher SR-ZG9002KR12-Pro remote control.  
+    
+    **Features:** * Supports all 12 buttons (K1-K12) and knob  
+    * 4 press types: short press, double press, hold, and release  
+    * Flexible automation actions for each button/press combination  
+    * **New:** Supports continuous dimming via knob rotation!
+    
+    **Note:** This blueprint requires Zigbee2MQTT integration.
+  domain: automation
+  input:
+    remote:
+      name: MQTT Topic
+      description: |
+        Enter the remote control's MQTT topic.  
+        Format is typically: `zigbee2mqtt/<friendly_name>`
+    button:
+      name: Button
+      description: Select the button to monitor (Select 'knob' if you want to use standard button actions for it)
+      selector:
+        select:
+          options:
+            - "k1"
+            - "k2"
+            - "k3"
+            - "k4"
+            - "k5"
+            - "k6"
+            - "k7"
+            - "k8"
+            - "k9"
+            - "k10"
+            - "k11"
+            - "k12"
+            - "knob"
+    press_type:
+      name: Press Type
+      description: Select the button trigger type (Ignored when turning the knob)
+      selector:
+        select:
+          options:
+            - "short_press"
+            - "double_press" 
+            - "hold"
+            - "hold_released"
+    user_action:
+      name: Custom Action (Buttons)
+      description: Action to execute for standard button presses
+      default: []
+      selector:
+        action: {}
+    
+    # NEU: Inputs für die Dimm-Funktion des Knopfes
+    target_light:
+      name: Dimmbares Licht
+      description: Das Licht, das beim Drehen des Knopfes gesteuert werden soll.
+      default: []
+      selector:
+        target:
+          entity:
+            domain: light
+    dim_step:
+      name: Dimm-Schrittweite
+      description: Um wie viel Prozent das Licht pro Drehung verändert werden soll.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50
+          step: 1
+          unit_of_measurement: "%"
+
+variables:
+  press_type: !input press_type
+  button: !input button
+  remote: !input remote
+  # Macht die neuen Inputs als Variablen für Templates verfügbar
+  target_light: !input target_light
+  dim_step: !input dim_step
+
+trigger:
+  - trigger: mqtt
+    topic: !input remote
+
+condition: [] # Bedingungen wurden in die Actions verschoben, um Dreh- und Drück-Events zu trennen
+
+action:
+  - choose:
+      # WENN DER KNOPF GEDREHT WIRD
+      - conditions:
+          - "{{ trigger.payload_json.action in ['rotate_left', 'rotate_right'] }}"
+        sequence:
+          - choose:
+              # Rechtsdrehung -> Heller machen
+              - conditions: "{{ trigger.payload_json.action == 'rotate_right' }}"
+                sequence:
+                  - service: light.turn_on
+                    target: !input target_light
+                    data:
+                      brightness_step_pct: "{{ dim_step }}"
+              # Linksdrehung -> Dunkler machen
+              - conditions: "{{ trigger.payload_json.action == 'rotate_left' }}"
+                sequence:
+                  - service: light.turn_on
+                    target: !input target_light
+                    data:
+                      brightness_step_pct: "{{ dim_step | int * -1 }}"
+
+      # WENN EIN NORMALER BUTTON GEDRÜCKT WIRD (Alte Logik)
+      - conditions:
+          - "{{ trigger.payload_json.action == press_type }}"
+          - "{{ button in trigger.payload_json.action_buttons }}"
+        sequence: !input user_action
